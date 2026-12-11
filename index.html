@@ -13,6 +13,23 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<!-- Meta Pixel Code -->
+<script>
+!function(f,b,e,v,n,t,s)
+{if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];
+s.parentNode.insertBefore(t,s)}(window, document,'script',
+'https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '29420498607614043');
+fbq('track', 'PageView');
+</script>
+<noscript><img height="1" width="1" style="display:none"
+src="https://www.facebook.com/tr?id=29420498607614043&ev=PageView&noscript=1"
+/></noscript>
+<!-- End Meta Pixel Code -->
 <style>
   :root{
     --laranja:#F7941D; --laranja-esc:#D97A08; --escuro:#1C1C1C; --fundo:#FFF8F0;
@@ -294,6 +311,10 @@ $('form').addEventListener('submit', async e => {
   }
   try {
     const r = await rpc('vip_cadastrar', { p_cidade: CIDADE, p_nome: nome, p_email: email, p_telefone: tel, p_aceite: true });
+    // Meta Pixel: cadastro novo na Lista VIP (com ou sem cupom)
+    if ((r.status === 'ok' || r.status === 'lista') && window.fbq) {
+      try { fbq('track', 'Lead', { content_name: 'Lista VIP', content_category: CIDADE }); } catch {}
+    }
     if (r.status === 'ok') {
       lsSet(r.token);
       enviarEmail({ token: r.token });
