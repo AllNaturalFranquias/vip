@@ -101,6 +101,7 @@ src="https://www.facebook.com/tr?id=29420498607614043&ev=PageView&noscript=1"
   .meu-cupom a{color:var(--laranja-esc);font-weight:700}
   .hide{display:none!important}
   footer{text-align:center;font-size:12px;color:var(--sub);margin-top:28px}
+  .aviso-esgotado{background:#FFF4E5;border:1px solid #F3C08A;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.45;text-align:left;margin-top:16px}
 </style>
 </head>
 <body>
@@ -179,6 +180,7 @@ src="https://www.facebook.com/tr?id=29420498607614043&ev=PageView&noscript=1"
       <p style="font-size:48px;margin:0">🎉</p>
       <h2>Você agora é VIP!</h2>
       <p>Bem-vindo(a) ao grupo exclusivo do All Natural. Você vai receber nossas super promos, lançamentos e novidades antes de todo mundo.</p>
+      <p class="aviso-esgotado hide" id="aviso-esgotado"><b>Os cupons desta campanha já acabaram</b>, então seu cadastro ficou sem cupom. Mas você está na lista e vai receber as próximas promoções em primeira mão.</p>
     </div>
   </section>
 
@@ -197,6 +199,7 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 const LS_KEY = 'an_vip_token';
 const CIDADE = (new URLSearchParams(location.search).get('cidade') || 'curitiba').toLowerCase().replace(/[^a-z]/g, '');
 const lojas = cid => cid ? `qualquer loja All Natural de ${cid}` : 'qualquer loja All Natural';
+let CAMPANHA_NA_PAGINA = false;   // a cidade tem campanha ativa (com ou sem cupom sobrando)
 const $ = id => document.getElementById(id);
 
 async function rpc(fn, args = {}) {
@@ -246,8 +249,16 @@ async function carregarStatus() {
     $('promo-produto').textContent = c.produto;
     $('regras').classList.remove('hide');
     $('regras').textContent = `${c.titulo} — ${c.produto}: cupom pessoal e intransferível, válido uma única vez em ${lojas(cidade)} até ${fmtData(c.validade)}, mediante leitura do QR code no caixa. Limitado aos ${c.limite} primeiros cadastros, um por pessoa (e-mail e telefone).`;
+    CAMPANHA_NA_PAGINA = true;
     if (c.tem_cupons) $('btn-enviar').textContent = 'Quero ser VIP e ganhar meu cupom';
-    else $('promo-chamada').textContent = 'Cupons esgotados — a Lista VIP continua aberta';
+    else {
+      // esgotou: não destacar mais a oferta, deixar claro que o cadastro agora é sem cupom
+      $('promo-chamada').textContent = `${c.titulo} — ${c.produto}`;
+      $('promo-titulo').textContent = 'Cupons esgotados';
+      $('promo-produto').textContent = 'A Lista VIP continua aberta: entre e receba as próximas promoções em primeira mão.';
+      document.querySelector('#bloco-campanha .x').textContent = '⭐';
+      $('regras').classList.add('hide');
+    }
   } catch { /* sem campanha visível: a página segue funcionando só como cadastro VIP */ }
 }
 
@@ -323,6 +334,8 @@ $('form').addEventListener('submit', async e => {
         titulo: r.titulo, produto: r.produto, cidade: r.cidade, nome: nome.split(' ')[0], status: 'valido', email });
     } else if (r.status === 'lista') {
       enviarEmail({ email });
+      // 'lista' com campanha ativa = os cupons acabaram (inclusive se esgotou enquanto a pessoa preenchia)
+      $('aviso-esgotado').classList.toggle('hide', !CAMPANHA_NA_PAGINA);
       $('tela-cadastro').classList.add('hide'); $('tela-lista').classList.remove('hide');
       window.scrollTo(0, 0);
     } else if (r.status === 'ja_cadastrado') {
