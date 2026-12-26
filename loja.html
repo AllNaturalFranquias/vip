@@ -147,6 +147,21 @@
       </div>
 
       <div class="card" style="margin-top:14px">
+        <div class="camp-top"><h2>Ranking de clientes</h2><button class="btn btn-sec" id="btn-csv-rank">⬇ CSV</button></div>
+        <div class="chips" id="rank-resumo"></div>
+        <div class="grid2">
+          <div><label>Mostrar</label><select id="f-rank">
+            <option value="top">🏆 Quem mais usou</option>
+            <option value="nao_usou">⏳ Pegou cupom e não usou</option>
+            <option value="sem_cupom">🎟️ Sem cupom</option>
+          </select></div>
+          <div><label>Cidade</label><select id="f-rank-cid"></select></div>
+        </div>
+        <div class="scroll"><table class="tabela"><thead><tr><th>#</th><th>Cliente</th><th>Usou</th><th>Último uso</th></tr></thead><tbody id="tb-rank"></tbody></table></div>
+        <p class="dica" id="rank-dica"></p>
+      </div>
+
+      <div class="card" style="margin-top:14px">
         <div class="camp-top"><h2>Membros VIP</h2><button class="btn btn-sec" id="btn-csv">⬇ Exportar CSV</button></div>
         <input id="busca" placeholder="Buscar nome, e-mail, telefone ou código">
         <div class="scroll"><table class="tabela"><thead><tr><th>Nome</th><th>Contato</th><th>Cupons</th></tr></thead><tbody id="tb-membros"></tbody></table></div>
@@ -314,8 +329,80 @@ async function carregarPainel() {
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => abrirForm(r.campanhas.find(c => c.id == b.dataset.edit)));
   montarFiltrosUsos();
   renderUsos();
+  montarFiltroRank();
+  renderRank();
   renderMembros();
 }
+
+// ---------- ranking: quem mais usa, quem pegou e não usou ----------
+function montarFiltroRank() {
+  const atual = $('f-rank-cid').value;
+  $('f-rank-cid').innerHTML = '<option value="">Todas</option>' +
+    dadosAdmin.cidades.map(ci => `<option value="${ci.slug}">${esc(ci.nome)}</option>`).join('');
+  $('f-rank-cid').value = [...$('f-rank-cid').options].some(o => o.value === atual) ? atual : '';
+}
+function ranking() {
+  const hojeISO = new Date().toISOString().slice(0, 10);
+  const validade = Object.fromEntries(dadosAdmin.campanhas.map(c => [c.id, c.validade]));
+  const cid = $('f-rank-cid').value;
+  return dadosAdmin.membros.filter(m => !cid || m.cidade === cid).map(m => {
+    const usados = m.cupons.filter(k => k.usado_em).sort((a, b) => b.usado_em.localeCompare(a.usado_em));
+    const abertos = m.cupons.filter(k => !k.usado_em);
+    return {
+      ...m, usos: usados.length, total: m.cupons.length, ultimo: usados[0] || null,
+      unidades: [...new Set(usados.map(k => nomeUni(k.usado_unidade)))],
+      abertosValidos: abertos.filter(k => !validade[k.campanha_id] || validade[k.campanha_id] >= hojeISO).length,
+      abertos: abertos.length
+    };
+  });
+}
+function rankFiltrado() {
+  const modo = $('f-rank').value, todos = ranking();
+  if (modo === 'nao_usou') return todos.filter(m => m.abertos > 0 && m.usos === 0)
+    .sort((a, b) => b.abertosValidos - a.abertosValidos || a.nome.localeCompare(b.nome));
+  if (modo === 'sem_cupom') return todos.filter(m => m.total === 0)
+    .sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+  return todos.filter(m => m.usos > 0)
+    .sort((a, b) => b.usos - a.usos || b.ultimo.usado_em.localeCompare(a.ultimo.usado_em));
+}
+function renderRank() {
+  if (!dadosAdmin) return;
+  const todos = ranking();
+  const usaram = todos.filter(m => m.usos > 0).length;
+  const comCupom = todos.filter(m => m.total > 0).length;
+  const naoUsou = todos.filter(m => m.abertos > 0 && m.usos === 0).length;
+  const fieis = todos.filter(m => m.usos >= 2).length;
+  const pct = comCupom ? Math.round(usaram * 100 / comCupom) : 0;
+  $('rank-resumo').innerHTML =
+    `<div class="chip"><b>${usaram}</b>clientes usaram</div>` +
+    `<div class="chip"><b>${pct}%</b>de quem pegou cupom</div>` +
+    `<div class="chip"><b>${fieis}</b>usaram 2+ vezes</div>` +
+    `<div class="chip alerta"><b>${naoUsou}</b>pegaram e não usaram</div>`;
+  const modo = $('f-rank').value, lista = rankFiltrado();
+  const medalha = i => ['🥇', '🥈', '🥉'][i] || (i + 1);
+  $('tb-rank').innerHTML = lista.slice(0, 300).map((m, i) => `
+    <tr><td>${modo === 'top' && m.usos >= 2 ? medalha(i) : i + 1}</td>
+    <td><b>${esc(m.nome)}</b><br><small>${esc(m.email)} · ${esc(fmtTel(m.telefone))}</small></td>
+    <td><b>${m.usos}</b> de ${m.total}${m.abertosValidos ? `<br><small>${m.abertosValidos} cupom válido</small>` : ''}</td>
+    <td>${m.ultimo ? `${fmtDH(m.ultimo.usado_em)}<br><small>${esc(m.unidades.join(', '))}</small>` : `<small>cadastro ${fmtDH(m.criado_em)}</small>`}</td></tr>`).join('') ||
+    '<tr><td colspan="4" class="dica">Ninguém nesta lista.</td></tr>';
+  $('rank-dica').textContent = fieis === 0 && modo === 'top' && lista.length
+    ? 'Cada cliente recebe 1 cupom por campanha, então por enquanto todo mundo tem no máximo 1 uso. O ranking separa os fiéis a partir da próxima campanha.'
+    : modo === 'nao_usou' ? 'Boa turma para um lembrete antes do cupom vencer.' : '';
+}
+$('f-rank').addEventListener('change', renderRank);
+$('f-rank-cid').addEventListener('change', renderRank);
+$('btn-csv-rank').onclick = () => {
+  if (!dadosAdmin) return;
+  const linhas = [['posicao', 'nome', 'email', 'telefone', 'cidade', 'usos', 'cupons', 'cupons_validos_abertos', 'ultimo_uso', 'unidades', 'cadastro']];
+  rankFiltrado().forEach((m, i) => linhas.push([i + 1, m.nome, m.email, m.telefone, nomeCidade(m.cidade), m.usos, m.total, m.abertosValidos,
+    m.ultimo ? fmtDH(m.ultimo.usado_em) : '', m.unidades.join(', '), fmtDH(m.criado_em)]));
+  const csv = '\ufeff' + linhas.map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `ranking-vip-${$('f-rank').value}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};
 
 // ---------- cupons usados: quem, quando, em qual unidade ----------
 function listaUsos() {
