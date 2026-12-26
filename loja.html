@@ -64,6 +64,10 @@
   .tabela th{font-size:11px;text-transform:uppercase;color:var(--sub)}
   .scroll{overflow-x:auto}
   .msg{margin-top:10px;font-size:14px;color:var(--erro)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}
+  .chip{background:#fff;border:1px solid var(--borda);border-radius:12px;padding:8px 12px;font-size:13px}
+  .chip b{font-size:18px;margin-right:4px}
+  .chip.alerta{border-color:#F3C08A;background:#FFF4E5}
   @media (max-width:520px){.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr 1fr}.kpi b{font-size:20px}}
 </style>
 </head>
@@ -129,6 +133,17 @@
           <div class="linha"><button class="btn btn-lar" type="submit">Salvar</button><button class="btn btn-sec" type="button" id="btn-cancelar">Cancelar</button></div>
           <div class="msg" id="msg-camp"></div>
         </form>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="camp-top"><h2>Cupons usados</h2><button class="btn btn-sec" id="btn-csv-usos">⬇ CSV</button></div>
+        <div class="chips" id="usos-resumo"></div>
+        <div class="grid2">
+          <div><label>Unidade</label><select id="f-uni"></select></div>
+          <div><label>Campanha</label><select id="f-camp"></select></div>
+        </div>
+        <div class="scroll"><table class="tabela"><thead><tr><th>Quando</th><th>Cliente</th><th>Cupom</th><th>Unidade</th></tr></thead><tbody id="tb-usos"></tbody></table></div>
+        <p class="dica" id="usos-dica"></p>
       </div>
 
       <div class="card" style="margin-top:14px">
@@ -297,8 +312,72 @@ async function carregarPainel() {
       <button class="btn btn-sec" style="margin-top:10px;padding:8px 12px;font-size:13px" data-edit="${c.id}">Editar</button>
     </div>`).join('') || '<p class="dica">Nenhuma campanha ainda.</p>';
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => abrirForm(r.campanhas.find(c => c.id == b.dataset.edit)));
+  montarFiltrosUsos();
+  renderUsos();
   renderMembros();
 }
+
+// ---------- cupons usados: quem, quando, em qual unidade ----------
+function listaUsos() {
+  const out = [];
+  for (const m of dadosAdmin.membros)
+    for (const k of m.cupons)
+      if (k.usado_em) out.push({ ...k, nome: m.nome, telefone: m.telefone, cidade: m.cidade });
+  return out.sort((a, b) => b.usado_em.localeCompare(a.usado_em));
+}
+const nomeUni = u => u === 'Dono' ? 'PIN do dono' : u;
+function montarFiltrosUsos() {
+  const usos = listaUsos();
+  const fu = $('f-uni').value, fc = $('f-camp').value;
+  const unis = [...new Set(usos.map(k => k.usado_unidade))].sort();
+  $('f-uni').innerHTML = '<option value="">Todas</option>' + unis.map(u => `<option value="${esc(u)}">${esc(nomeUni(u))}</option>`).join('');
+  $('f-camp').innerHTML = '<option value="">Todas</option>' + dadosAdmin.campanhas
+    .filter(c => c.usados > 0)
+    .map(c => `<option value="${c.id}">${esc(nomeCidade(c.cidade))} · ${esc(c.produto)} (até ${fmtData(c.validade)})</option>`).join('');
+  $('f-uni').value = unis.includes(fu) ? fu : '';
+  $('f-camp').value = [...$('f-camp').options].some(o => o.value === fc) ? fc : '';
+}
+function usosFiltrados() {
+  const fu = $('f-uni').value, fc = $('f-camp').value;
+  return listaUsos().filter(k => (!fu || k.usado_unidade === fu) && (!fc || String(k.campanha_id) === fc));
+}
+function renderUsos() {
+  if (!dadosAdmin) return;
+  const fc = $('f-camp').value;
+  const base = listaUsos().filter(k => !fc || String(k.campanha_id) === fc);
+  const porUni = {};
+  for (const k of base) porUni[k.usado_unidade] = (porUni[k.usado_unidade] || 0) + 1;
+  const hoje = new Date().toDateString();
+  const nHoje = base.filter(k => new Date(k.usado_em).toDateString() === hoje).length;
+  $('usos-resumo').innerHTML =
+    `<div class="chip"><b>${base.length}</b>usados</div><div class="chip"><b>${nHoje}</b>hoje</div>` +
+    Object.entries(porUni).sort((a, b) => b[1] - a[1]).map(([u, n]) =>
+      `<div class="chip ${u === 'Dono' ? 'alerta' : ''}"><b>${n}</b>${esc(nomeUni(u))}</div>`).join('');
+  const camps = Object.fromEntries(dadosAdmin.campanhas.map(c => [c.id, c.produto]));
+  const lista = usosFiltrados();
+  $('tb-usos').innerHTML = lista.slice(0, 500).map(k => `
+    <tr><td>${fmtDH(k.usado_em)}</td>
+    <td><b>${esc(k.nome)}</b><br><small>${esc(fmtTel(k.telefone))}</small></td>
+    <td>${esc(camps[k.campanha_id] || '')}<br><code>${k.token}</code></td>
+    <td>${esc(nomeUni(k.usado_unidade))}</td></tr>`).join('') ||
+    '<tr><td colspan="4" class="dica">Nenhum cupom usado ainda.</td></tr>';
+  $('usos-dica').textContent = porUni.Dono
+    ? '“PIN do dono” = cupom lido com o PIN 2009, então não dá para saber a loja. Nas lojas, entre com o PIN da unidade.'
+    : '';
+}
+$('f-uni').addEventListener('change', renderUsos);
+$('f-camp').addEventListener('change', renderUsos);
+$('btn-csv-usos').onclick = () => {
+  if (!dadosAdmin) return;
+  const camps = Object.fromEntries(dadosAdmin.campanhas.map(c => [c.id, `${nomeCidade(c.cidade)} - ${c.titulo} - ${c.produto}`]));
+  const linhas = [['usado_em', 'unidade', 'nome', 'telefone', 'campanha', 'codigo']];
+  for (const k of usosFiltrados()) linhas.push([fmtDH(k.usado_em), nomeUni(k.usado_unidade), k.nome, k.telefone, camps[k.campanha_id] || '', k.token]);
+  const csv = '\ufeff' + linhas.map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `cupons-usados-allnatural-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};
 
 function abrirForm(c) {
   $('form-camp').classList.remove('hide');
